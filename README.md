@@ -14,9 +14,12 @@ pebble build
 pebble install --emulator emery --logs
 pebble screenshot --no-open --emulator emery shot.png
 
-python3 tools/gen_house.py    # regenerate the house illustration
-python3 tools/gen_icons.py    # regenerate the launcher and store icons
+python3 tools/gen_icons.py    # launcher icon, in-app house, and store icons
 ```
+
+The in-app illustration is `assets/house-source.png` fitted at its native 72×72 into a
+75 px row, flattened onto black and quantised to the watch's own 64 colours.
+`tools/gen_house.py` only draws the fallback house used when that source is absent.
 
 Settings live behind the gear in the Pebble app (or `pebble emu-app-config --emulator
 emery` on the emulator): email, password, region, poll cadence, display options.

@@ -53,8 +53,8 @@ static GBitmap *s_house;
 #define ROW3_LABEL_Y 152
 #define ROW3_VALUE_Y 168
 #define ROW3_STATE_Y 202
-#define HOUSE_X 16
-#define HOUSE_Y 88
+#define HOUSE_X 14
+#define HOUSE_Y 76
 
 // --- text helpers -----------------------------------------------------------
 
@@ -292,7 +292,7 @@ static void draw_figures(GContext *ctx, GRect b) {
 
   // --- row 2: the house, and the battery -----------------------------------
   if (s_house) {
-    graphics_draw_bitmap_in_rect(ctx, s_house, GRect(HOUSE_X, HOUSE_Y, 72, 48));
+    graphics_draw_bitmap_in_rect(ctx, s_house, GRect(HOUSE_X, HOUSE_Y, 72, 72));
   }
 
   draw_label(ctx, GRect(COL_R_X, ROW2_LABEL_Y, 50, 18), GTextAlignmentRight, "BATTERY",

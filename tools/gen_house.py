@@ -88,6 +88,13 @@ def palette_image():
 
 
 def main():
+    # The illustration now comes from assets/house-source.png via tools/gen_icons.py.
+    # This script is the fallback art (and the source of the drawn house used for the
+    # store icons when no source image is present), so don't overwrite the resource.
+    if (Path(__file__).resolve().parent.parent / "assets" / "house-source.png").exists():
+        print("assets/house-source.png is in use; run tools/gen_icons.py instead")
+        return
+
     img = render_house()
     out = Path(__file__).resolve().parent.parent / "resources" / "images" / "house.png"
     out.parent.mkdir(parents=True, exist_ok=True)

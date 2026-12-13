@@ -32,9 +32,13 @@ from gen_house import BLACK, render_house
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "assets" / "icon-source.png"
+HOUSE_SOURCE = ROOT / "assets" / "house-source.png"
 
 CARD = (26, 30, 36)
 CARD_EDGE = (52, 58, 68)
+
+# The watch framebuffer has 64 fixed colours: 0x00/0x55/0xAA/0xFF on each channel.
+PEBBLE_PALETTE = [(r, g, b) for r in (0, 85, 170, 255) for g in (0, 85, 170, 255) for b in (0, 85, 170, 255)]
 
 
 # --- source art -------------------------------------------------------------
@@ -63,9 +67,10 @@ def art_from_source():
 
 
 def menu_icon():
-    """A filled house with a door and a chimney, 25x25, 1-bit.
+    """A filled house with a lightning bolt punched out of it, 25x25, 1-bit.
 
-    No bolt: at this size the bolt and the door merge into one blob.
+    The bolt replaces the door rather than sitting beside it: at 25 px the two competed
+    and both turned to mush. One opening, and it says "power".
     """
     size = 25
     img = Image.new("L", (size, size), 0)  # 0 = transparent, 255 = white
@@ -78,8 +83,8 @@ def menu_icon():
     d.rectangle([16, 3, 18, 7], fill=255)
     d.rectangle([17, 4, 17, 6], fill=0)
 
-    # door, punched through to the background
-    d.rectangle([10, 16, 14, 23], fill=0)
+    # lightning bolt, punched through to the background
+    d.polygon([(14, 12), (9, 18), (12, 18), (10, 23), (16, 16), (13, 16)], fill=0)
 
     # 1-bit palette: index 0 transparent, index 1 white
     out = Image.new("P", (size, size), 0)
@@ -91,6 +96,28 @@ def menu_icon():
             if px[x, y] > 127:
                 op[x, y] = 1
     return out
+
+
+# --- in-app illustration ----------------------------------------------------
+
+
+def app_house():
+    """The illustration shown beside BATTERY.
+
+    Flattened onto black (the app's background) rather than shipped transparent, so
+    there is nothing for the resource packer to misinterpret, and quantised to the
+    watch's own 64 colours so the framebuffer cannot shift the palette underneath us.
+    """
+    img = Image.open(HOUSE_SOURCE).convert("RGBA")
+    flat = Image.new("RGB", img.size, (0, 0, 0))
+    flat.paste(img, (0, 0), img)
+
+    pal = Image.new("P", (1, 1))
+    flat_pal = []
+    for c in PEBBLE_PALETTE:
+        flat_pal.extend(c)
+    pal.putpalette(flat_pal)
+    return flat.quantize(palette=pal, dither=Image.NONE)
 
 
 # --- store icons ------------------------------------------------------------
@@ -125,6 +152,15 @@ def main():
     icon = menu_icon()
     icon.save(menu_out)
     print("wrote {} ({}x{}, 1-bit)".format(menu_out, icon.width, icon.height))
+
+    house_out = ROOT / "resources" / "images" / "house.png"
+    if HOUSE_SOURCE.exists():
+        house = app_house()
+        house.save(house_out)
+        print("wrote {} ({}x{}, from {})".format(
+            house_out, house.width, house.height, HOUSE_SOURCE.relative_to(ROOT)))
+    else:
+        print("no {} — app illustration left alone".format(HOUSE_SOURCE.relative_to(ROOT)))
 
     store = ROOT / "store"
     store.mkdir(exist_ok=True)
