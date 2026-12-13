@@ -1,0 +1,18 @@
+# Build output
+build/
+*.pbw
+.lock-waf_*
+
+# Python bytecode from the icon generators
+__pycache__/
+*.pyc
+
+# Pebble package dependencies (restored by `pebble package install`)
+node_modules/
+
+# Local captures and tokens from tools/capture.mjs — never commit these
+docs/m0-capture-raw.json
+docs/.sigen-token.json
+
+# macOS
+.DS_Store

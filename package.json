@@ -1,0 +1,82 @@
+{
+  "name": "sigenwatch",
+  "author": "Diarmaid Lindsay",
+  "version": "0.5.0",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {
+    "pebble-clay": "^1.0.4"
+  },
+  "pebble": {
+    "displayName": "Sigenwatch",
+    "uuid": "65d64934-38fc-4723-a9c5-be0924623dfe",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": [
+      "CFG_EMAIL",
+      "CFG_PASSWORD",
+      "CFG_REGION",
+      "CFG_STATION",
+      "CFG_POLL",
+      "CFG_DEBUG",
+      "SHOW_CLOCK",
+      "SHOW_STATUS",
+      "AC_ROW",
+      "SHOW_SOC_BAR",
+      "SHOW_LINES",
+      "STALE_MIN",
+      "BUZZ_OK",
+      "BUZZ_ERR",
+      "SOLAR_W",
+      "HOME_W",
+      "GRID_W",
+      "BATT_W",
+      "BATT_SOC",
+      "AC_STATE",
+      "AC_W",
+      "STATION_STATUS",
+      "ON_GRID",
+      "UPDATED_AT",
+      "ERR",
+      "CACHED",
+      "REQ_REFRESH"
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "png",
+          "name": "MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true
+        },
+        {
+          "type": "png",
+          "name": "IMG_HOUSE",
+          "file": "images/house.png"
+        }
+      ]
+    },
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "parameters": {
+          "domains": [
+            "api-apac.sigencloud.com",
+            "api-aus.sigencloud.com",
+            "api-cn.sigencloud.com",
+            "api-eu.sigencloud.com",
+            "api-us.sigencloud.com"
+          ]
+        }
+      }
+    ]
+  }
+}

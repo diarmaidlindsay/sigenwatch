@@ -1,0 +1,36 @@
+# NOTICE
+
+**Sigenwatch is an unofficial, unaffiliated project.**
+
+It is not affiliated with, authorised by, endorsed by, or supported by Sigenergy
+Technology Co., Ltd. ("Sigenergy"), and it is not an official Sigenergy product.
+
+## Trademarks
+
+"Sigenergy", "SigenStor", "Sigen", "mySigen" and "Sigen Cloud", and the Sigenergy logo
+and app icon, are trademarks of Sigenergy Technology Co., Ltd. This project claims no
+rights to any of them and deliberately ships **none** of their marks or artwork. The
+launcher icon and all illustrations in this repository were drawn for this project.
+
+## How it works, and the risk that follows
+
+Sigenwatch signs in to the user's own Sigen Cloud account and reads their own station
+data. It uses the mobile app's HTTP API, which is **undocumented** and not a published
+or supported integration point. That means:
+
+- Sigenergy can change it at any time, and the app may stop working without warning.
+- Automated access may be limited or blocked.
+- Using it may fall outside the Sigenergy terms of service.
+
+Use it with your own account, at your own risk. The authors accept no liability for any
+consequence of its use, including account restrictions or lost data.
+
+## If Sigenergy objects
+
+If you represent Sigenergy and want something here changed or removed, open an issue and
+it will be dealt with promptly.
+
+## Licence
+
+The source in this repository is released under the MIT licence (see `LICENSE`). That
+licence covers this project's own code and artwork only, not any Sigenergy property.

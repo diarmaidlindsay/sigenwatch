@@ -1,0 +1,139 @@
+[
+  {
+    "type": "heading",
+    "defaultValue": "Sigenwatch"
+  },
+  {
+    "type": "text",
+    "defaultValue": "<b>Unofficial.</b> Not affiliated with, endorsed by, or supported by Sigenergy. This reads your own Sigen Cloud account through an undocumented API, so it can break without warning."
+  },
+  {
+    "type": "text",
+    "defaultValue": "Live figures from your Sigenergy system, fetched from Sigen Cloud when you open the app."
+  },
+
+  {
+    "type": "section",
+    "items": [
+      { "type": "heading", "defaultValue": "Connection" },
+      {
+        "type": "input",
+        "messageKey": "CFG_EMAIL",
+        "label": "Sigen Cloud email",
+        "defaultValue": "",
+        "attributes": { "type": "email", "autocapitalize": "off", "autocorrect": "off" }
+      },
+      {
+        "type": "input",
+        "messageKey": "CFG_PASSWORD",
+        "label": "Password",
+        "defaultValue": "",
+        "attributes": { "type": "password" }
+      },
+      {
+        "type": "select",
+        "messageKey": "CFG_REGION",
+        "label": "Region",
+        "defaultValue": "eu",
+        "options": [
+          { "label": "Europe", "value": "eu" },
+          { "label": "Australia / NZ", "value": "aus" },
+          { "label": "Asia Pacific", "value": "apac" },
+          { "label": "United States", "value": "us" },
+          { "label": "China", "value": "cn" }
+        ]
+      },
+      {
+        "type": "input",
+        "messageKey": "CFG_STATION",
+        "label": "Station ID (optional)",
+        "defaultValue": "",
+        "attributes": { "type": "text" }
+      },
+      {
+        "type": "text",
+        "defaultValue": "Leave the station ID blank unless your account has more than one system."
+      }
+    ]
+  },
+
+  {
+    "type": "section",
+    "items": [
+      { "type": "heading", "defaultValue": "Refresh" },
+      {
+        "type": "select",
+        "messageKey": "CFG_POLL",
+        "label": "Refresh while open",
+        "defaultValue": "60",
+        "options": [
+          { "label": "Every 30 seconds", "value": "30" },
+          { "label": "Every 60 seconds", "value": "60" },
+          { "label": "Manual only (SELECT)", "value": "0" }
+        ]
+      },
+      {
+        "type": "toggle",
+        "messageKey": "BUZZ_OK",
+        "label": "Buzz when data arrives",
+        "defaultValue": false
+      },
+      {
+        "type": "toggle",
+        "messageKey": "BUZZ_ERR",
+        "label": "Buzz on error",
+        "defaultValue": false
+      }
+    ]
+  },
+
+  {
+    "type": "section",
+    "items": [
+      { "type": "heading", "defaultValue": "Display" },
+      { "type": "toggle", "messageKey": "SHOW_CLOCK", "label": "Header clock", "defaultValue": true },
+      { "type": "toggle", "messageKey": "SHOW_STATUS", "label": "Station state", "defaultValue": true },
+      { "type": "toggle", "messageKey": "SHOW_SOC_BAR", "label": "Battery bar", "defaultValue": true },
+      { "type": "toggle", "messageKey": "SHOW_LINES", "label": "Section lines", "defaultValue": true },
+      {
+        "type": "select",
+        "messageKey": "AC_ROW",
+        "label": "AC charger row",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Auto (hide when absent)", "value": "0" },
+          { "label": "Always show", "value": "1" },
+          { "label": "Never show", "value": "2" }
+        ]
+      }
+    ]
+  },
+
+  {
+    "type": "section",
+    "items": [
+      { "type": "heading", "defaultValue": "Advanced" },
+      {
+        "type": "select",
+        "messageKey": "STALE_MIN",
+        "label": "Warn when data is older than",
+        "defaultValue": "15",
+        "options": [
+          { "label": "5 minutes", "value": "5" },
+          { "label": "15 minutes", "value": "15" },
+          { "label": "30 minutes", "value": "30" }
+        ]
+      },
+      { "type": "toggle", "messageKey": "CFG_DEBUG", "label": "Debug logging", "defaultValue": false },
+      {
+        "type": "text",
+        "defaultValue": "Debug logging writes the cloud response and the message sent to the watch into the phone's app log. It never logs your password or token."
+      }
+    ]
+  },
+
+  {
+    "type": "submit",
+    "defaultValue": "Save"
+  }
+]
