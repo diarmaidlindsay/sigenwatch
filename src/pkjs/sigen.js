@@ -20,10 +20,11 @@ var REGIONS = {
   cn: 'https://api-cn.sigencloud.com/'
 };
 
-// Our message contract is "+ importing, - exporting". The cloud names the field
-// `buySellPower`, which reads as buy-positive, but the sample we captured had zero
-// grid flow so the sign is unverified. If the app shows imports as exports, flip this.
-var GRID_IMPORT_POSITIVE = true;
+// Our message contract is "+ importing, - exporting". The cloud's `buySellPower` is
+// export-positive: a negative value means power is flowing into the house. Confirmed
+// overnight on 2026-12-13, with the battery charging from the grid and the app showing
+// "importing" while `buySellPower` was negative.
+var GRID_IMPORT_POSITIVE = false;
 
 function baseUrl(region) {
   return REGIONS[region] || REGIONS.eu;
@@ -197,10 +198,14 @@ function normalise(flow, home) {
   var status = 0;
   if (home && typeof home.status === 'number' && home.status !== 1) status = 1;
 
+  var gridW = kw(flow.buySellPower);
+  if (!GRID_IMPORT_POSITIVE) gridW = -gridW;
+  if (gridW === 0) gridW = 0; // negative zero is still zero, and it trips equality checks
+
   return {
     SOLAR_W: kw(flow.pvPower),
     HOME_W: kw(flow.loadPower),
-    GRID_W: GRID_IMPORT_POSITIVE ? kw(flow.buySellPower) : -kw(flow.buySellPower),
+    GRID_W: gridW,
     BATT_W: kw(flow.batteryPower),
     BATT_SOC: Math.round((Number(flow.batterySoc) || 0) * 10),
     AC_W: acW,

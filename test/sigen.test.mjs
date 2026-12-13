@@ -106,6 +106,16 @@ test('normalise survives nulls and strings', () => {
   assert.equal(msg.AC_STATE, 0);
 });
 
+test('buySellPower is export-positive: a negative value is an import', () => {
+  // Overnight, battery charging from the grid: 0.6 kW of house load plus 3.2 kW into
+  // the battery is bought from the grid, and the cloud reports it as -3.8.
+  const flow = { ...ENERGY_FLOW, pvPower: 0, loadPower: 0.6, batteryPower: 3.2, buySellPower: -3.8 };
+  const msg = sigen.normalise(flow, HOME);
+
+  assert.equal(msg.BATT_W, 3200, 'positive battery power is charging');
+  assert.equal(msg.GRID_W, 3800, 'importing is positive in our contract, so it reads IMPORTING');
+});
+
 test('energy flow balances as pv + grid + discharge = load', () => {
   const msg = sigen.normalise(ENERGY_FLOW, HOME);
   const discharge = msg.BATT_W < 0 ? -msg.BATT_W : 0;
