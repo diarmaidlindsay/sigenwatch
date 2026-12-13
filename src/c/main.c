@@ -43,8 +43,6 @@ static GBitmap *s_house;
 
 #define HEADER_H 18
 #define GRID_COL_X 100
-#define ROW_DIV_1_Y 74
-#define ROW_DIV_2_Y 149
 #define ROW1_LABEL_Y 22
 #define ROW1_VALUE_Y 38
 #define ROW2_LABEL_Y 78
@@ -264,11 +262,11 @@ static void draw_setup_screen(GContext *ctx, GRect b) {
 static void draw_section_lines(GContext *ctx, GRect b) {
   if (!s_data.show_lines) return;
 
+  // Only the header rule and the centre column: the two rows that bound the house are
+  // left open so the illustration is not boxed in.
   graphics_context_set_stroke_color(ctx, GColorDarkGray);
   graphics_context_set_stroke_width(ctx, 1);
   graphics_draw_line(ctx, GPoint(0, HEADER_H), GPoint(b.size.w, HEADER_H));
-  graphics_draw_line(ctx, GPoint(0, ROW_DIV_1_Y), GPoint(b.size.w, ROW_DIV_1_Y));
-  graphics_draw_line(ctx, GPoint(0, ROW_DIV_2_Y), GPoint(b.size.w, ROW_DIV_2_Y));
   graphics_draw_line(ctx, GPoint(GRID_COL_X, HEADER_H), GPoint(GRID_COL_X, b.size.h));
 }
 
