@@ -4,28 +4,59 @@ Icon generator for Sigenwatch.
 
 Deliberately NOT Sigenergy's app icon: that mark is their trademark, this is an
 unaffiliated client, and the whole point of this exercise is to make that obvious.
-The launcher icon is a plain house-and-bolt silhouette; the store icons reuse the pixel
-house from the app itself so the listing matches what you see on the wrist.
+
+Two sources of artwork:
+  assets/icon-source.png   the painted isometric scene, used for the store icons when
+                           present (auto-cropped to the art, centred on its own
+                           background, downscaled smoothly)
+  the drawn house          fallback for the store icons, and always the launcher glyph:
+                           at 25x25 in 1-bit a painted scene becomes a blob, so the
+                           launcher keeps the simple silhouette
 
 Produces:
   resources/images/menu_icon.png   25x25, 1-bit, white on transparent (launcher)
   store/icon_small.png             80x80, colour (app store listing)
   store/icon_large.png             144x144, colour (app store listing)
 
+The launcher glyph is never generated from the painted source: at 25x25 in one bit the
+scene becomes an unreadable blob (it was tried, and it was).
+
 Run:  python3 tools/gen_icons.py
 """
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 from gen_house import BLACK, render_house
 
 ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "assets" / "icon-source.png"
 
 CARD = (26, 30, 36)
 CARD_EDGE = (52, 58, 68)
-WHITE = (255, 255, 255)
+
+
+# --- source art -------------------------------------------------------------
+
+
+def art_from_source():
+    """Crop the painted scene to its artwork and centre it on a square of its own
+    background colour, with an 8% margin."""
+    img = Image.open(SOURCE).convert("RGB")
+    bg = img.getpixel((0, 0))
+
+    diff = ImageChops.difference(img, Image.new("RGB", img.size, bg)).convert("L")
+    box = diff.point(lambda v: 255 if v > 12 else 0).getbbox()
+    if box is None:
+        return img
+
+    art = img.crop(box)
+    side = max(art.size)
+    pad = int(side * 0.08)
+    canvas = Image.new("RGB", (side + 2 * pad, side + 2 * pad), bg)
+    canvas.paste(art, ((canvas.width - art.width) // 2, (canvas.height - art.height) // 2))
+    return canvas
 
 
 # --- launcher icon ----------------------------------------------------------
@@ -66,26 +97,25 @@ def menu_icon():
 
 
 def store_icon(size):
+    if SOURCE.exists():
+        # Smooth downscale: the source is painted at pixel-art scale, and a nearest
+        # resize to 80/144 leaves uneven pixel widths.
+        return art_from_source().resize((size, size), Image.LANCZOS)
+
     img = Image.new("RGB", (size, size), CARD)
     d = ImageDraw.Draw(img)
-
     radius = max(4, size // 6)
-    d.rounded_rectangle([0, 0, size - 1, size - 1], radius=radius, fill=CARD, outline=CARD_EDGE, width=max(1, size // 48))
+    d.rounded_rectangle([0, 0, size - 1, size - 1], radius=radius, fill=CARD,
+                        outline=CARD_EDGE, width=max(1, size // 48))
 
     scale = max(1, round(size / 30))
     house = render_house(scale)
-
-    # render_house fills its canvas with black for the watch resource; on the card that
-    # shows up as a black box around the artwork.
     px = house.load()
     for y in range(house.height):
         for x in range(house.width):
             if px[x, y] == BLACK:
                 px[x, y] = CARD
-
-    x = (size - house.width) // 2
-    y = (size - house.height) // 2
-    img.paste(house, (x, y))
+    img.paste(house, ((size - house.width) // 2, (size - house.height) // 2))
     return img
 
 
@@ -102,6 +132,9 @@ def main():
         path = store / name
         store_icon(size).save(path)
         print("wrote {} ({}x{})".format(path, size, size))
+
+    if not SOURCE.exists():
+        print("no {} — store icons fell back to the drawn house".format(SOURCE.relative_to(ROOT)))
 
 
 if __name__ == "__main__":
