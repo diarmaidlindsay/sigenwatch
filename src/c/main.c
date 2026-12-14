@@ -44,34 +44,35 @@ static GBitmap *s_house;
 #define HEADER_H 18
 #define GRID_COL_X 100
 
-// The right column is divided by what each cell holds, not by an even third: GRID and
-// EV CHARGER carry three lines, HOME two. 74 / 57 / 79 keeps every cell on 8-10 px of
-// padding instead of leaving HOME rattling in a 75 px cell.
-#define ROW_DIV_1_Y 92
-#define ROW_DIV_2_Y 149
+// The right column is divided by what each cell holds. GRID and HOME are two-line
+// cells of equal height (56 px each, like SOLAR); the battery takes the remaining 98 px,
+// which is what lets it carry four lines on even padding. The left column has no rules,
+// so its cells do not have to agree with these heights.
+#define ROW_DIV_1_Y 74
+#define ROW_DIV_2_Y 130
 
 #define ROW1_LABEL_Y 22
 #define ROW1_VALUE_Y 38
 
-// Right column, top cell: GRID. Three lines in 74 px, 9 px between them.
+// Right column, top cell: GRID. Two lines in 56 px; direction is the sign on the
+// number, which is the only way it fits without a third line.
 #define GRID_LABEL_Y 22
-#define GRID_VALUE_Y 35
-#define GRID_STATE_Y 69
+#define GRID_VALUE_Y 38
 
-// Right column, middle cell: HOME. Two lines in 57 px.
-#define HOME_LABEL_Y 96
-#define HOME_VALUE_Y 109
+// Right column, middle cell: HOME. Two lines in 56 px.
+#define HOME_LABEL_Y 78
+#define HOME_VALUE_Y 94
 
-// Left column, bottom cell: BATTERY. Three lines in the 79 px under the house, on
-// 8 px of padding and 7 px between lines.
-#define BATT_LABEL_Y 152
-#define BATT_VALUE_Y 163
-#define BATT_SOC_Y 190
+// Right column, bottom cell: BATTERY. Four lines in 98 px, 8 px apart.
+#define BATT_LABEL_Y 133
+#define BATT_VALUE_Y 145
+#define BATT_SOC_Y 173
+#define BATT_STATE_Y 206
 
-// Right column, bottom cell: the charger. Three lines in 79 px.
-#define EV_LABEL_Y 154
-#define EV_VALUE_Y 168
-#define EV_STATE_Y 203
+// Left column, bottom cell: the charger. Three lines in the 76 px under the house.
+#define EV_LABEL_Y 156
+#define EV_VALUE_Y 170
+#define EV_STATE_Y 205
 #define HOUSE_X 14
 #define HOUSE_Y 76
 
@@ -300,20 +301,19 @@ static void draw_figures(GContext *ctx, GRect b) {
   draw_value(ctx, GRect(COL_L_X - 2, ROW1_VALUE_Y, COL_W, 34), GTextAlignmentLeft, value, "kW",
              GColorWhite);
 
+  // GRID is a two-line cell, so the direction cannot be a word: it is the sign on the
+  // number, "+" importing and "-" exporting. At zero there is nothing to say.
   draw_label(ctx, GRect(COL_R_X, GRID_LABEL_Y, COL_W, 18), GTextAlignmentRight, "GRID",
              GColorLightGray);
-  fmt_kw(value, sizeof(value), s_data.grid_w < 0 ? -s_data.grid_w : s_data.grid_w);
+  if (s_data.grid_w > 0) {
+    char mag[8];
+    fmt_kw(mag, sizeof(mag), s_data.grid_w);
+    snprintf(value, sizeof(value), "+%s", mag);
+  } else {
+    fmt_kw(value, sizeof(value), s_data.grid_w);
+  }
   draw_value(ctx, GRect(COL_R_X, GRID_VALUE_Y, COL_W, 30), GTextAlignmentRight, value, "kW",
              GColorWhite);
-  if (s_data.grid_w < 0) {
-    draw_state(ctx, GRect(COL_R_X, GRID_STATE_Y, COL_W, 18), GTextAlignmentRight, "EXPORTING",
-               GColorMintGreen);
-  } else if (s_data.grid_w > 0) {
-    draw_state(ctx, GRect(COL_R_X, GRID_STATE_Y, COL_W, 18), GTextAlignmentRight, "IMPORTING",
-               GColorOrange);
-  }
-  // At zero there is no direction to report, and an "IDLE" here reads as a second,
-  // unrelated IDLE next to the charger's — so say nothing.
 
   // --- middle row: the house, and the home load ----------------------------
   if (s_house) {
@@ -326,31 +326,33 @@ static void draw_figures(GContext *ctx, GRect b) {
   draw_value(ctx, GRect(COL_R_X, HOME_VALUE_Y, COL_W, 30), GTextAlignmentRight, value, "kW",
              GColorWhite);
 
-  // --- bottom row: the battery, and the charger ----------------------------
-  draw_label(ctx, GRect(COL_L_X, BATT_LABEL_Y, COL_W, 18), GTextAlignmentLeft, "BATTERY",
+  // --- bottom row: the charger, and the battery ----------------------------
+  draw_charger(ctx, b);
+
+  // The battery owns the tall cell, so it carries four lines: power, state of charge,
+  // and the direction as a word again. Unsigned, because the word says it in English.
+  draw_label(ctx, GRect(COL_R_X, BATT_LABEL_Y, COL_W, 18), GTextAlignmentRight, "BATTERY",
              GColorLightGray);
 
-  // Direction rides on the number, so charging is "+" and discharging is "-". That
-  // replaces the CHARGING/DISCHARGING word and buys the line the percentage sits on.
-  if (s_data.batt_w > 0) {
-    char mag[8];
-    fmt_kw(mag, sizeof(mag), s_data.batt_w);
-    snprintf(value, sizeof(value), "+%s", mag);
-  } else {
-    fmt_kw(value, sizeof(value), s_data.batt_w);
-  }
-  draw_value(ctx, GRect(COL_L_X - 2, BATT_VALUE_Y, COL_W, 30), GTextAlignmentLeft, value, "kW",
+  fmt_kw(value, sizeof(value), s_data.batt_w < 0 ? -s_data.batt_w : s_data.batt_w);
+  draw_value(ctx, GRect(COL_R_X, BATT_VALUE_Y, COL_W, 30), GTextAlignmentRight, value, "kW",
              GColorWhite);
 
   // The state of charge, at the same weight as the power figure: it is the number
   // people actually look at, and 28 pt leaves no room for a separate label beside it.
-  // The "%" is set as a unit at the same 18 pt grey as "kW", so the two lines in the
-  // cell are typeset identically: big white figure, small grey unit.
+  // The "%" is set as a unit at the same 18 pt grey as "kW", so the two figures in the
+  // cell are typeset identically: big white number, small grey unit.
   snprintf(value, sizeof(value), "%d.%d", s_data.soc_tenths / 10, s_data.soc_tenths % 10);
-  draw_value(ctx, GRect(COL_L_X - 2, BATT_SOC_Y, COL_W, 30), GTextAlignmentLeft, value, "%",
+  draw_value(ctx, GRect(COL_R_X, BATT_SOC_Y, COL_W, 30), GTextAlignmentRight, value, "%",
              GColorWhite);
 
-  draw_charger(ctx, b);
+  if (s_data.batt_w < 0) {
+    draw_state(ctx, GRect(COL_R_X, BATT_STATE_Y, COL_W, 18), GTextAlignmentRight, "DISCHARGING",
+               GColorMintGreen);
+  } else if (s_data.batt_w > 0) {
+    draw_state(ctx, GRect(COL_R_X, BATT_STATE_Y, COL_W, 18), GTextAlignmentRight, "CHARGING",
+               GColorPictonBlue);
+  }
 }
 
 static void draw_charger(GContext *ctx, GRect b) {
@@ -361,19 +363,19 @@ static void draw_charger(GContext *ctx, GRect b) {
 
   char value[16];
 
-  draw_label(ctx, GRect(COL_R_X, EV_LABEL_Y, COL_W, 18), GTextAlignmentRight, "EV CHARGER",
+  draw_label(ctx, GRect(COL_L_X, EV_LABEL_Y, COL_W, 18), GTextAlignmentLeft, "EV CHARGER",
              GColorLightGray);
 
   if (s_data.ac_state == 2) {
     fmt_kw(value, sizeof(value), s_data.ac_w);
-    draw_value(ctx, GRect(COL_R_X, EV_VALUE_Y, COL_W, 30), GTextAlignmentRight, value, "kW",
+    draw_value(ctx, GRect(COL_L_X - 2, EV_VALUE_Y, COL_W, 30), GTextAlignmentLeft, value, "kW",
                GColorWhite);
-    draw_state(ctx, GRect(COL_R_X, EV_STATE_Y, COL_W, 18), GTextAlignmentRight, "CHARGING",
+    draw_state(ctx, GRect(COL_L_X, EV_STATE_Y, COL_W, 18), GTextAlignmentLeft, "CHARGING",
                GColorGreen);
   } else {
-    draw_value(ctx, GRect(COL_R_X, EV_VALUE_Y, COL_W, 30), GTextAlignmentRight, "0.00", "kW",
+    draw_value(ctx, GRect(COL_L_X - 2, EV_VALUE_Y, COL_W, 30), GTextAlignmentLeft, "0.00", "kW",
                GColorWhite);
-    draw_state(ctx, GRect(COL_R_X, EV_STATE_Y, COL_W, 18), GTextAlignmentRight, "IDLE",
+    draw_state(ctx, GRect(COL_L_X, EV_STATE_Y, COL_W, 18), GTextAlignmentLeft, "IDLE",
                GColorDarkGray);
   }
 }
