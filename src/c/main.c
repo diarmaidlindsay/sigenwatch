@@ -47,9 +47,13 @@ static GBitmap *s_house;
 #define ROW_DIV_2_Y 149
 #define ROW1_LABEL_Y 22
 #define ROW1_VALUE_Y 38
-#define ROW2_LABEL_Y 76
-#define ROW2_VALUE_Y 91
-#define ROW2_SOC_Y 119
+// Row 2 carries three lines where the others carry two, so its rhythm is its own:
+// 6 px above the label and below the percentage, 7 px between lines. The other cells
+// have 13 px between label and value because a 28 pt line already carries that much
+// leading; three lines will not fit with that gap.
+#define ROW2_LABEL_Y 75
+#define ROW2_VALUE_Y 86
+#define ROW2_SOC_Y 113
 #define ROW3_LABEL_Y 152
 #define ROW3_VALUE_Y 168
 #define ROW3_STATE_Y 202
