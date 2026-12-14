@@ -67,6 +67,10 @@ static GFont font_label(void) {
 static GFont font_label_bold(void) {
   return fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
 }
+/** The state of charge: the one figure worth reading at a glance, so it is bigger. */
+static GFont font_soc(void) {
+  return fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
+}
 
 /** Real rendered width. WordWrap with an oversized box, per the SDK's quirks. */
 static int text_width(const char *text, GFont font) {
@@ -90,12 +94,6 @@ static int age_minutes(void) {
   if (s_data.updated_at == 0) return 0;
   int age = (int)(time(NULL) - s_data.updated_at);
   return age < 0 ? 0 : age / 60;
-}
-
-static GColor soc_color(int tenths) {
-  if (tenths >= 500) return GColorGreen;
-  if (tenths >= 200) return GColorChromeYellow;
-  return GColorRed;
 }
 
 static const char *err_short(int err) {
@@ -298,12 +296,21 @@ static void draw_figures(GContext *ctx, GRect b) {
     graphics_draw_bitmap_in_rect(ctx, s_house, GRect(HOUSE_X, HOUSE_Y, 72, 72));
   }
 
-  draw_label(ctx, GRect(COL_R_X, ROW2_LABEL_Y, 50, 18), GTextAlignmentRight, "BATTERY",
-             GColorLightGray);
+  // The state of charge is the figure people squint at, so it gets GOTHIC_18_BOLD in
+  // white while the kW value below stays at 28 pt. Width is the constraint: 88 px
+  // holds "BATTERY" at 14 pt or "100.0%" at 18 pt bold, not both — so the label is
+  // "BATT". It does not switch back to "BATTERY" for short values: a label that
+  // changes with the number is worse than a terse one.
   snprintf(value, sizeof(value), "%d.%d%%", s_data.soc_tenths / 10, s_data.soc_tenths % 10);
-  graphics_context_set_text_color(ctx, soc_color(s_data.soc_tenths));
-  graphics_draw_text(ctx, value, font_label(), GRect(COL_R_X + 50, ROW2_LABEL_Y, 38, 18),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, NULL);
+  GFont soc_font = font_soc();
+  int soc_w = text_width(value, soc_font);
+
+  draw_label(ctx, GRect(COL_R_X, ROW2_LABEL_Y, COL_W - soc_w - 4, 18), GTextAlignmentLeft,
+             "BATT", GColorLightGray);
+  graphics_context_set_text_color(ctx, GColorWhite);
+  graphics_draw_text(ctx, value, soc_font,
+                     GRect(COL_R_X + COL_W - soc_w, ROW2_LABEL_Y, soc_w + 2, 20),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
 
   // Direction lives in the state word, so the number itself is unsigned.
   fmt_kw(value, sizeof(value), s_data.batt_w < 0 ? -s_data.batt_w : s_data.batt_w);
