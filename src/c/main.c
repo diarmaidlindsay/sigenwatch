@@ -43,16 +43,24 @@ static GBitmap *s_house;
 
 #define HEADER_H 18
 #define GRID_COL_X 100
-#define ROW_DIV_1_Y 74
+
+// The right column is divided by what each cell holds, not by an even third: GRID and
+// EV CHARGER carry three lines, HOME two. 74 / 57 / 79 keeps every cell on 8-10 px of
+// padding instead of leaving HOME rattling in a 75 px cell.
+#define ROW_DIV_1_Y 92
 #define ROW_DIV_2_Y 149
+
 #define ROW1_LABEL_Y 22
 #define ROW1_VALUE_Y 38
 
-// Right column, middle cell: GRID. Three lines in 75 px, so it runs on 10 px of
-// padding at the top, 9 px at the bottom and 9 px between lines.
-#define GRID_LABEL_Y 79
-#define GRID_VALUE_Y 92
-#define GRID_STATE_Y 126
+// Right column, top cell: GRID. Three lines in 74 px, 9 px between them.
+#define GRID_LABEL_Y 22
+#define GRID_VALUE_Y 35
+#define GRID_STATE_Y 69
+
+// Right column, middle cell: HOME. Two lines in 57 px.
+#define HOME_LABEL_Y 96
+#define HOME_VALUE_Y 109
 
 // Left column, bottom cell: BATTERY. Three lines in the 79 px under the house, on
 // 8 px of padding and 7 px between lines.
@@ -60,10 +68,10 @@ static GBitmap *s_house;
 #define BATT_VALUE_Y 163
 #define BATT_SOC_Y 190
 
-// Right column, bottom cell: the charger.
-#define EV_LABEL_Y 152
+// Right column, bottom cell: the charger. Three lines in 79 px.
+#define EV_LABEL_Y 154
 #define EV_VALUE_Y 168
-#define EV_STATE_Y 202
+#define EV_STATE_Y 203
 #define HOUSE_X 14
 #define HOUSE_Y 76
 
@@ -292,17 +300,6 @@ static void draw_figures(GContext *ctx, GRect b) {
   draw_value(ctx, GRect(COL_L_X - 2, ROW1_VALUE_Y, COL_W, 34), GTextAlignmentLeft, value, "kW",
              GColorWhite);
 
-  draw_label(ctx, GRect(COL_R_X, ROW1_LABEL_Y, COL_W, 18), GTextAlignmentRight, "HOME",
-             GColorLightGray);
-  fmt_kw(value, sizeof(value), s_data.home_w);
-  draw_value(ctx, GRect(COL_R_X, ROW1_VALUE_Y, COL_W, 34), GTextAlignmentRight, value, "kW",
-             GColorWhite);
-
-  // --- middle row: the house, and the grid ---------------------------------
-  if (s_house) {
-    graphics_draw_bitmap_in_rect(ctx, s_house, GRect(HOUSE_X, HOUSE_Y, 72, 72));
-  }
-
   draw_label(ctx, GRect(COL_R_X, GRID_LABEL_Y, COL_W, 18), GTextAlignmentRight, "GRID",
              GColorLightGray);
   fmt_kw(value, sizeof(value), s_data.grid_w < 0 ? -s_data.grid_w : s_data.grid_w);
@@ -317,6 +314,17 @@ static void draw_figures(GContext *ctx, GRect b) {
   }
   // At zero there is no direction to report, and an "IDLE" here reads as a second,
   // unrelated IDLE next to the charger's — so say nothing.
+
+  // --- middle row: the house, and the home load ----------------------------
+  if (s_house) {
+    graphics_draw_bitmap_in_rect(ctx, s_house, GRect(HOUSE_X, HOUSE_Y, 72, 72));
+  }
+
+  draw_label(ctx, GRect(COL_R_X, HOME_LABEL_Y, COL_W, 18), GTextAlignmentRight, "HOME",
+             GColorLightGray);
+  fmt_kw(value, sizeof(value), s_data.home_w);
+  draw_value(ctx, GRect(COL_R_X, HOME_VALUE_Y, COL_W, 30), GTextAlignmentRight, value, "kW",
+             GColorWhite);
 
   // --- bottom row: the battery, and the charger ----------------------------
   draw_label(ctx, GRect(COL_L_X, BATT_LABEL_Y, COL_W, 18), GTextAlignmentLeft, "BATTERY",
