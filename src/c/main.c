@@ -47,9 +47,9 @@ static GBitmap *s_house;
 #define ROW_DIV_2_Y 149
 #define ROW1_LABEL_Y 22
 #define ROW1_VALUE_Y 38
-#define ROW2_LABEL_Y 78
-#define ROW2_VALUE_Y 94
-#define ROW2_STATE_Y 128
+#define ROW2_LABEL_Y 76
+#define ROW2_VALUE_Y 91
+#define ROW2_SOC_Y 119
 #define ROW3_LABEL_Y 152
 #define ROW3_VALUE_Y 168
 #define ROW3_STATE_Y 202
@@ -66,10 +66,6 @@ static GFont font_label(void) {
 }
 static GFont font_label_bold(void) {
   return fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
-}
-/** The state of charge: the one figure worth reading at a glance, so it is bigger. */
-static GFont font_soc(void) {
-  return fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
 }
 
 /** Real rendered width. WordWrap with an oversized box, per the SDK's quirks. */
@@ -296,33 +292,28 @@ static void draw_figures(GContext *ctx, GRect b) {
     graphics_draw_bitmap_in_rect(ctx, s_house, GRect(HOUSE_X, HOUSE_Y, 72, 72));
   }
 
-  // The state of charge is the figure people squint at, so it gets GOTHIC_18_BOLD in
-  // white while the kW value below stays at 28 pt. Width is the constraint: 88 px
-  // holds "BATTERY" at 14 pt or "100.0%" at 18 pt bold, not both — so the label is
-  // "BATT". It does not switch back to "BATTERY" for short values: a label that
-  // changes with the number is worse than a terse one.
-  snprintf(value, sizeof(value), "%d.%d%%", s_data.soc_tenths / 10, s_data.soc_tenths % 10);
-  GFont soc_font = font_soc();
-  int soc_w = text_width(value, soc_font);
+  draw_label(ctx, GRect(COL_R_X, ROW2_LABEL_Y, COL_W, 18), GTextAlignmentRight, "BATTERY",
+             GColorLightGray);
 
-  draw_label(ctx, GRect(COL_R_X, ROW2_LABEL_Y, COL_W - soc_w - 4, 18), GTextAlignmentLeft,
-             "BATT", GColorLightGray);
-  graphics_context_set_text_color(ctx, GColorWhite);
-  graphics_draw_text(ctx, value, soc_font,
-                     GRect(COL_R_X + COL_W - soc_w, ROW2_LABEL_Y, soc_w + 2, 20),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-
-  // Direction lives in the state word, so the number itself is unsigned.
-  fmt_kw(value, sizeof(value), s_data.batt_w < 0 ? -s_data.batt_w : s_data.batt_w);
-  draw_value(ctx, GRect(COL_R_X, ROW2_VALUE_Y, COL_W, 34), GTextAlignmentRight, value, "kW",
-             GColorWhite);
-  if (s_data.batt_w < 0) {
-    draw_state(ctx, GRect(COL_R_X, ROW2_STATE_Y, COL_W, 18), GTextAlignmentRight, "DISCHARGING",
-               GColorMintGreen);
-  } else if (s_data.batt_w > 0) {
-    draw_state(ctx, GRect(COL_R_X, ROW2_STATE_Y, COL_W, 18), GTextAlignmentRight, "CHARGING",
-               GColorPictonBlue);
+  // Direction rides on the number, so charging is "+" and discharging is "-". That
+  // replaces the CHARGING/DISCHARGING word and buys the line the percentage sits on.
+  if (s_data.batt_w > 0) {
+    char mag[8];
+    fmt_kw(mag, sizeof(mag), s_data.batt_w);
+    snprintf(value, sizeof(value), "+%s", mag);
+  } else {
+    fmt_kw(value, sizeof(value), s_data.batt_w);
   }
+  draw_value(ctx, GRect(COL_R_X, ROW2_VALUE_Y, COL_W, 30), GTextAlignmentRight, value, "kW",
+             GColorWhite);
+
+  // The state of charge, at the same weight as the power figure: it is the number
+  // people actually look at, and 28 pt leaves no room for a separate label beside it.
+  // The "%" stays at 28 pt rather than dropping to the grey unit size that "kW" uses —
+  // at 18 pt it reads as a speck beside the digits instead of as a percentage.
+  snprintf(value, sizeof(value), "%d.%d%%", s_data.soc_tenths / 10, s_data.soc_tenths % 10);
+  draw_value(ctx, GRect(COL_R_X, ROW2_SOC_Y, COL_W, 30), GTextAlignmentRight, value, NULL,
+             GColorWhite);
 
   // --- row 3: grid and charger --------------------------------------------
   draw_label(ctx, GRect(COL_L_X, ROW3_LABEL_Y, COL_W, 18), GTextAlignmentLeft, "GRID",
