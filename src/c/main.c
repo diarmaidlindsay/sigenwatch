@@ -44,12 +44,12 @@ static GBitmap *s_house;
 #define HEADER_H 18
 #define GRID_COL_X 100
 
-// The right column is divided by what each cell holds. GRID and HOME are two-line
-// cells of equal height (56 px each, like SOLAR); the battery takes the remaining 98 px,
-// which is what lets it carry four lines on even padding. The left column has no rules,
-// so its cells do not have to agree with these heights.
-#define ROW_DIV_1_Y 74
-#define ROW_DIV_2_Y 130
+// Every cell carries a label and a figure, the battery one extra figure (its state of
+// charge). One rule sets all of it: 9 px above the first line, 12 px between lines,
+// 9 px below the last. That gives the two-line cells 59 px and the battery 92, so the
+// rules land at y=77 and y=136.
+#define ROW_DIV_1_Y 77
+#define ROW_DIV_2_Y 136
 
 #define ROW1_LABEL_Y 22
 #define ROW1_VALUE_Y 38
@@ -59,20 +59,19 @@ static GBitmap *s_house;
 #define GRID_LABEL_Y 22
 #define GRID_VALUE_Y 38
 
-// Right column, middle cell: HOME. Two lines in 56 px.
-#define HOME_LABEL_Y 78
-#define HOME_VALUE_Y 94
+// Right column, middle cell: HOME. Two lines in 59 px.
+#define HOME_LABEL_Y 81
+#define HOME_VALUE_Y 97
 
-// Right column, bottom cell: BATTERY. Four lines in 98 px, 8 px apart.
-#define BATT_LABEL_Y 133
-#define BATT_VALUE_Y 145
-#define BATT_SOC_Y 173
-#define BATT_STATE_Y 206
+// Right column, bottom cell: BATTERY. Three lines in 92 px.
+#define BATT_LABEL_Y 140
+#define BATT_VALUE_Y 156
+#define BATT_SOC_Y 188
 
-// Left column, bottom cell: the charger. Three lines in the 76 px under the house.
-#define EV_LABEL_Y 156
-#define EV_VALUE_Y 170
-#define EV_STATE_Y 205
+// Left column, bottom cell: the charger. Two lines, sitting on the same baseline as the
+// battery's percentage so the two columns finish together.
+#define EV_LABEL_Y 172
+#define EV_VALUE_Y 188
 #define HOUSE_X 14
 #define HOUSE_Y 76
 
@@ -155,12 +154,6 @@ static void draw_value(GContext *ctx, GRect box, GTextAlignment align, const cha
 static void draw_label(GContext *ctx, GRect box, GTextAlignment align, const char *text, GColor color) {
   graphics_context_set_text_color(ctx, color);
   graphics_draw_text(ctx, text, font_label(), GRect(box.origin.x, box.origin.y, box.size.w, 18),
-                     GTextOverflowModeTrailingEllipsis, align, NULL);
-}
-
-static void draw_state(GContext *ctx, GRect box, GTextAlignment align, const char *text, GColor color) {
-  graphics_context_set_text_color(ctx, color);
-  graphics_draw_text(ctx, text, font_label_bold(), GRect(box.origin.x, box.origin.y, box.size.w, 18),
                      GTextOverflowModeTrailingEllipsis, align, NULL);
 }
 
@@ -329,12 +322,18 @@ static void draw_figures(GContext *ctx, GRect b) {
   // --- bottom row: the charger, and the battery ----------------------------
   draw_charger(ctx, b);
 
-  // The battery owns the tall cell, so it carries four lines: power, state of charge,
-  // and the direction as a word again. Unsigned, because the word says it in English.
+  // The battery owns the tall cell, but the extra height is padding, not a fourth line:
+  // direction is the sign, the same notation GRID uses.
   draw_label(ctx, GRect(COL_R_X, BATT_LABEL_Y, COL_W, 18), GTextAlignmentRight, "BATTERY",
              GColorLightGray);
 
-  fmt_kw(value, sizeof(value), s_data.batt_w < 0 ? -s_data.batt_w : s_data.batt_w);
+  if (s_data.batt_w > 0) {
+    char mag[8];
+    fmt_kw(mag, sizeof(mag), s_data.batt_w);
+    snprintf(value, sizeof(value), "+%s", mag);
+  } else {
+    fmt_kw(value, sizeof(value), s_data.batt_w);
+  }
   draw_value(ctx, GRect(COL_R_X, BATT_VALUE_Y, COL_W, 30), GTextAlignmentRight, value, "kW",
              GColorWhite);
 
@@ -346,13 +345,7 @@ static void draw_figures(GContext *ctx, GRect b) {
   draw_value(ctx, GRect(COL_R_X, BATT_SOC_Y, COL_W, 30), GTextAlignmentRight, value, "%",
              GColorWhite);
 
-  if (s_data.batt_w < 0) {
-    draw_state(ctx, GRect(COL_R_X, BATT_STATE_Y, COL_W, 18), GTextAlignmentRight, "DISCHARGING",
-               GColorMintGreen);
-  } else if (s_data.batt_w > 0) {
-    draw_state(ctx, GRect(COL_R_X, BATT_STATE_Y, COL_W, 18), GTextAlignmentRight, "CHARGING",
-               GColorPictonBlue);
-  }
+
 }
 
 static void draw_charger(GContext *ctx, GRect b) {
@@ -366,18 +359,10 @@ static void draw_charger(GContext *ctx, GRect b) {
   draw_label(ctx, GRect(COL_L_X, EV_LABEL_Y, COL_W, 18), GTextAlignmentLeft, "EV CHARGER",
              GColorLightGray);
 
-  if (s_data.ac_state == 2) {
-    fmt_kw(value, sizeof(value), s_data.ac_w);
-    draw_value(ctx, GRect(COL_L_X - 2, EV_VALUE_Y, COL_W, 30), GTextAlignmentLeft, value, "kW",
-               GColorWhite);
-    draw_state(ctx, GRect(COL_L_X, EV_STATE_Y, COL_W, 18), GTextAlignmentLeft, "CHARGING",
-               GColorGreen);
-  } else {
-    draw_value(ctx, GRect(COL_L_X - 2, EV_VALUE_Y, COL_W, 30), GTextAlignmentLeft, "0.00", "kW",
-               GColorWhite);
-    draw_state(ctx, GRect(COL_L_X, EV_STATE_Y, COL_W, 18), GTextAlignmentLeft, "IDLE",
-               GColorDarkGray);
-  }
+  // No state word: a charger only ever draws, so the figure says it. 0.00 kW is idle.
+  fmt_kw(value, sizeof(value), s_data.ac_state == 2 ? s_data.ac_w : 0);
+  draw_value(ctx, GRect(COL_L_X - 2, EV_VALUE_Y, COL_W, 30), GTextAlignmentLeft, value, "kW",
+             GColorWhite);
 }
 
 static void layer_update_proc(Layer *layer, GContext *ctx) {
