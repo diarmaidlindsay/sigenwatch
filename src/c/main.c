@@ -309,10 +309,10 @@ static void draw_figures(GContext *ctx, GRect b) {
 
   // The state of charge, at the same weight as the power figure: it is the number
   // people actually look at, and 28 pt leaves no room for a separate label beside it.
-  // The "%" stays at 28 pt rather than dropping to the grey unit size that "kW" uses —
-  // at 18 pt it reads as a speck beside the digits instead of as a percentage.
-  snprintf(value, sizeof(value), "%d.%d%%", s_data.soc_tenths / 10, s_data.soc_tenths % 10);
-  draw_value(ctx, GRect(COL_R_X, ROW2_SOC_Y, COL_W, 30), GTextAlignmentRight, value, NULL,
+  // The "%" is set as a unit at the same 18 pt grey as "kW", so the two lines in the
+  // cell are typeset identically: big white figure, small grey unit.
+  snprintf(value, sizeof(value), "%d.%d", s_data.soc_tenths / 10, s_data.soc_tenths % 10);
+  draw_value(ctx, GRect(COL_R_X, ROW2_SOC_Y, COL_W, 30), GTextAlignmentRight, value, "%",
              GColorWhite);
 
   // --- row 3: grid and charger --------------------------------------------
