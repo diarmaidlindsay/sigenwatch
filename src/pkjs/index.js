@@ -11,13 +11,18 @@
 var Clay = require('pebble-clay');
 var clayConfig = require('./config.json');
 var sigen = require('./sigen.js');
+var cal = require('./stats.js');
 
 var CFG_KEY = 'sigenwatch-cfg';
 var TOKEN_KEY = 'sigenwatch-token';
 var LAST_KEY = 'sigenwatch-last';
 var HOME_KEY = 'sigenwatch-home';
+var STATS_RANGE_KEY = 'sigenwatch-stats-range';
 
 var HOME_MAX_AGE_MS = 6 * 60 * 60 * 1000; // station facts change on the order of days
+var STATS_CACHE_PREFIX = 'sigenwatch-stats:';
+var STATS_CURRENT_TTL_MS = 60 * 1000; // today/this week/this month still move
+var STATS_FETCH_DELAY_MS = 80; // coalesce a quick burst of Up/Down presses
 
 var DEFAULTS = {
   email: '',
@@ -30,6 +35,13 @@ var DEFAULTS = {
   acRow: 0,
   showSocBar: 1,
   showLines: 1,
+  layout: 0,
+  showHouse: 1,
+  showSolar: 1,
+  showGrid: 1,
+  showHome: 1,
+  showBattery: 1,
+  theme: 0,
   staleMin: 15,
   buzzOk: 0,
   buzzErr: 0,
@@ -154,6 +166,13 @@ function displaySettings() {
     AC_ROW: Number(cfg.acRow) || 0,
     SHOW_SOC_BAR: Number(cfg.showSocBar) ? 1 : 0,
     SHOW_LINES: Number(cfg.showLines) ? 1 : 0,
+    LAYOUT: Number(cfg.layout) || 0,
+    SHOW_HOUSE: Number(cfg.showHouse) ? 1 : 0,
+    SHOW_SOLAR: Number(cfg.showSolar) ? 1 : 0,
+    SHOW_GRID: Number(cfg.showGrid) ? 1 : 0,
+    SHOW_HOME: Number(cfg.showHome) ? 1 : 0,
+    SHOW_BATTERY: Number(cfg.showBattery) ? 1 : 0,
+    THEME: Number(cfg.theme) || 0,
     STALE_MIN: Number(cfg.staleMin) || 15,
     BUZZ_OK: Number(cfg.buzzOk) ? 1 : 0,
     BUZZ_ERR: Number(cfg.buzzErr) ? 1 : 0
@@ -284,7 +303,10 @@ function fetchFlow() {
           if (Object.prototype.hasOwnProperty.call(shown, k)) dict[k] = shown[k];
         }
         writeJson(LAST_KEY, dict);
-        send(dict, finish);
+        send(dict, function () {
+          finish();
+          refreshVisibleStats();
+        });
         if (debug()) console.log('sigenwatch: ' + JSON.stringify(sigen.extras(flow, home)));
         if (debug()) console.log('sigenwatch: ' + JSON.stringify(dict));
       });
@@ -292,6 +314,299 @@ function fetchFlow() {
   }
 
   step();
+}
+
+// --- energy statistics ------------------------------------------------------
+
+// The watch only says "back a page", "forward a page" or "use this range". The phone
+// owns the calendar, the cache and the current page, so midnight and month lengths
+// never have to be handled in C.
+var statsVisible = false;
+var statsRange = 1;
+var statsAnchor = null;
+var statsCurrent = null; // page being shown, used to drop late responses
+var statsTimer = null;
+var statsFetchingKey = null;
+
+function storedStatsRange() {
+  var n = parseInt(localStorage.getItem(STATS_RANGE_KEY) || '1', 10);
+  return n >= 1 && n <= 5 ? n : cal.RANGE_DAY;
+}
+
+function statsContext() {
+  var cfg = settings();
+  var cached = readJson(HOME_KEY, null);
+  var home = cached && cached.data ? cached.data : null;
+  return {
+    stationId: stationIdOf(home, cfg),
+    today: cal.todayParts(new Date(), cal.stationZone(home)),
+    openDate: cal.parseOpenDate(home),
+    hasEv: !!(home && (home.hasAcCharger || home.hasEv))
+  };
+}
+
+function makeStatsPage(ctx) {
+  var range = statsRange;
+  var period = cal.periodOf(statsAnchor, range);
+  var apiStart;
+  var apiEnd;
+  var todayFlag = false;
+  if (range === cal.RANGE_LIFETIME) {
+    // Lifetime predates nothing: start at station opening when known, else the epoch.
+    apiStart = ctx.openDate ? cal.fmtApi(ctx.openDate) : '19700101';
+    apiEnd = cal.fmtApi(ctx.today);
+  } else {
+    apiStart = cal.fmtApi(period.start);
+    apiEnd = cal.fmtApi(period.end);
+    todayFlag = range === cal.RANGE_DAY && cal.same(period.start, ctx.today);
+  }
+  return {
+    range: range,
+    period: period,
+    today: ctx.today,
+    apiStart: apiStart,
+    apiEnd: apiEnd,
+    todayFlag: todayFlag,
+    title: cal.labelFor(statsAnchor, range, ctx.today),
+    key: cal.cacheKey(ctx.stationId, range, period),
+    hadCache: false
+  };
+}
+
+function statsIsCurrentPeriod(page) {
+  if (page.range === cal.RANGE_LIFETIME) return true;
+  return cal.same(page.period.start, cal.periodOf(page.today, page.range).start);
+}
+
+function statsBaseDict(page, state, err) {
+  return {
+    STATS_PAGE: 1,
+    STATS_RANGE: page.range,
+    STATS_STATE: state, // 0 loading, 1 data, 2 no data, 3 error
+    STATS_ERR: err || 0,
+    STATS_TITLE: page.title
+  };
+}
+
+function sendStatsLoading(page, ctx) {
+  var dict = statsBaseDict(page, 0, 0);
+  dict.STATS_HAS_EV = ctx.hasEv ? 1 : 0;
+  send(dict);
+}
+
+function sendStatsData(page, data, ctx) {
+  var hasEv = ctx.hasEv || data.EV > 0;
+  var dict = statsBaseDict(page, data.hasData ? 1 : 2, 0);
+  dict.STATS_HAS_EV = hasEv ? 1 : 0;
+  dict.STATS_SOLAR = data.SOLAR;
+  dict.STATS_BATT_OUT = data.BATT_OUT;
+  dict.STATS_GRID_IN = data.GRID_IN;
+  dict.STATS_HOME = data.HOME;
+  dict.STATS_BATT_IN = data.BATT_IN;
+  dict.STATS_EV = data.EV;
+  dict.STATS_GRID_OUT = data.GRID_OUT;
+  dict.STATS_SOLAR_HOME = data.SOLAR_HOME;
+  dict.STATS_SOLAR_BATT = data.SOLAR_BATT;
+  dict.STATS_SOLAR_EV = data.SOLAR_EV;
+  dict.STATS_SOLAR_GRID = data.SOLAR_GRID;
+  dict.STATS_BATT_HOME = data.BATT_HOME;
+  dict.STATS_BATT_EV = data.BATT_EV;
+  dict.STATS_BATT_GRID = data.BATT_GRID;
+  dict.STATS_GRID_HOME = data.GRID_HOME;
+  dict.STATS_GRID_BATT = data.GRID_BATT;
+  dict.STATS_GRID_EV = data.GRID_EV;
+  send(dict);
+}
+
+function sendStatsError(page, code) {
+  send(statsBaseDict(page, 3, code));
+}
+
+function errCode(err) {
+  var kind = err && err.kind;
+  if (kind === 'auth') return 1;
+  if (kind === 'network') return 2;
+  if (kind === 'rate') return 3;
+  if (kind === 'config') return 5;
+  return 4;
+}
+
+function cancelStatsFetch() {
+  if (statsTimer) {
+    clearTimeout(statsTimer);
+    statsTimer = null;
+  }
+}
+
+function statsStillCurrent(page) {
+  return statsVisible && statsCurrent && statsCurrent.key === page.key;
+}
+
+function requestStatsPage(page, ctx, attempt, cb) {
+  // A page that is no longer current still calls back, so fetchStatsPage can release
+  // its in-flight marker; its callback sees the page is stale and sends nothing.
+  if (!statsStillCurrent(page)) return cb(null);
+  withToken(function (err, token) {
+    if (err) return cb(err);
+    if (!statsStillCurrent(page)) return cb(null);
+    var opts = {
+      dateFlag: page.range,
+      startDate: page.apiStart,
+      endDate: page.apiEnd,
+      today: page.todayFlag
+    };
+    sigen.fetchEnergyStats(request, token, ctx.stationId, opts, function (err2, payload) {
+      if (err2 && err2.kind === 'auth' && attempt < 1) {
+        log('statistics token rejected, logging in again');
+        writeJson(TOKEN_KEY, null);
+        return requestStatsPage(page, ctx, attempt + 1, cb);
+      }
+      if (err2) return cb(err2);
+      cb(null, sigen.normaliseStats(payload));
+    });
+  });
+}
+
+function fetchStatsPage(page) {
+  if (statsFetchingKey === page.key) return;
+  statsFetchingKey = page.key;
+  var ctx = statsContext();
+  requestStatsPage(page, ctx, 0, function (err, data) {
+    if (statsFetchingKey === page.key) statsFetchingKey = null;
+    if (!statsStillCurrent(page)) return;
+    if (err) {
+      // A stale copy already on screen is better than replacing it with an error.
+      if (page.hadCache) {
+        log('statistics refresh failed, keeping cached page: ' + (err.message || err));
+        return;
+      }
+      log('statistics failed: ' + (err.message || err));
+      sendStatsError(page, errCode(err));
+      return;
+    }
+    writeJson(STATS_CACHE_PREFIX + page.key, { fetchedAt: Date.now(), data: data });
+    log('statistics ' + page.key + ' ' + (data.hasData ? 'ok' : 'empty'));
+    sendStatsData(page, data, ctx);
+  });
+}
+
+/** Keep the current day/week/month/year fresh on the existing home poll cadence. */
+function refreshVisibleStats() {
+  if (!statsVisible || !statsCurrent || statsTimer) return;
+  if (!statsIsCurrentPeriod(statsCurrent)) return;
+  if (statsFetchingKey === statsCurrent.key) return;
+  var page = statsCurrent;
+  statsTimer = setTimeout(function () {
+    statsTimer = null;
+    if (statsStillCurrent(page)) fetchStatsPage(page);
+  }, STATS_FETCH_DELAY_MS);
+}
+
+function loadStatsStation(attempt, cb) {
+  withToken(function (err, token) {
+    if (err) return cb(err);
+    sigen.fetchStationHome(request, token, function (homeErr, home) {
+      if (homeErr && homeErr.kind === 'auth' && attempt < 1) {
+        writeJson(TOKEN_KEY, null);
+        return loadStatsStation(attempt + 1, cb);
+      }
+      if (homeErr) return cb(homeErr);
+      writeJson(HOME_KEY, { fetchedAt: Date.now(), data: home });
+      cb(null);
+    });
+  });
+}
+
+function showStatsPage(force) {
+  if (!statsVisible) return;
+  cancelStatsFetch();
+
+  var ctx = statsContext();
+  var page = makeStatsPage(ctx);
+  statsCurrent = page;
+
+  if (!ctx.stationId) {
+    // Down can arrive before the first energy flow has brought station/home back.
+    var cfg = settings();
+    if (!cfg.email || !cfg.password) {
+      sendStatsError(page, 5);
+      return;
+    }
+    sendStatsLoading(page, ctx);
+    loadStatsStation(0, function (err) {
+      if (!statsStillCurrent(page)) return;
+      if (err) {
+        sendStatsError(page, errCode(err));
+        return;
+      }
+      showStatsPage(force);
+    });
+    return;
+  }
+
+  var cached = readJson(STATS_CACHE_PREFIX + page.key, null);
+  if (cached && cached.data && cached.fetchedAt) {
+    page.hadCache = true;
+    sendStatsData(page, cached.data, ctx);
+    var age = Date.now() - cached.fetchedAt;
+    if (!force && (!statsIsCurrentPeriod(page) || age < STATS_CURRENT_TTL_MS)) return;
+  } else {
+    sendStatsLoading(page, ctx);
+  }
+
+  // One request per page, delayed just enough to swallow a flurry of button presses.
+  statsTimer = setTimeout(function () {
+    statsTimer = null;
+    fetchStatsPage(page);
+  }, STATS_FETCH_DELAY_MS);
+}
+
+function enterStats() {
+  statsRange = storedStatsRange();
+  statsVisible = true;
+  statsAnchor = statsContext().today;
+  showStatsPage(false);
+}
+
+function leaveStats() {
+  statsVisible = false;
+  statsCurrent = null;
+  cancelStatsFetch();
+  send({ STATS_LEAVE: 1 });
+}
+
+function statsUp() {
+  if (!statsVisible) return;
+  var ctx = statsContext();
+  if (cal.isNewest(statsAnchor, statsRange, ctx.today)) {
+    leaveStats();
+    return;
+  }
+  statsAnchor = cal.shiftAnchor(statsAnchor, statsRange, 1);
+  showStatsPage(false);
+}
+
+function statsDown() {
+  if (!statsVisible) return;
+  var ctx = statsContext();
+  var older = cal.olderAnchor(statsAnchor, statsRange, ctx.openDate);
+  if (!older) {
+    log('statistics: already at the station opening period');
+    return;
+  }
+  statsAnchor = older;
+  showStatsPage(false);
+}
+
+function statsSetRange(range) {
+  if (!(range >= 1 && range <= 5)) return;
+  statsRange = range;
+  try {
+    localStorage.setItem(STATS_RANGE_KEY, String(range));
+  } catch (e) {}
+  if (!statsAnchor) statsAnchor = statsContext().today;
+  // Re-selecting the current range is also a manual refresh of the page.
+  showStatsPage(true);
 }
 
 // --- Clay -------------------------------------------------------------------
@@ -342,6 +657,13 @@ Pebble.addEventListener('webviewclosed', function (e) {
     acRow: num('AC_ROW', DEFAULTS.acRow),
     showSocBar: num('SHOW_SOC_BAR', DEFAULTS.showSocBar),
     showLines: num('SHOW_LINES', DEFAULTS.showLines),
+    layout: num('LAYOUT', DEFAULTS.layout),
+    showHouse: num('SHOW_HOUSE', DEFAULTS.showHouse),
+    showSolar: num('SHOW_SOLAR', DEFAULTS.showSolar),
+    showGrid: num('SHOW_GRID', DEFAULTS.showGrid),
+    showHome: num('SHOW_HOME', DEFAULTS.showHome),
+    showBattery: num('SHOW_BATTERY', DEFAULTS.showBattery),
+    theme: num('THEME', DEFAULTS.theme),
     staleMin: num('STALE_MIN', DEFAULTS.staleMin),
     buzzOk: num('BUZZ_OK', DEFAULTS.buzzOk),
     buzzErr: num('BUZZ_ERR', DEFAULTS.buzzErr),
@@ -365,6 +687,12 @@ Pebble.addEventListener('webviewclosed', function (e) {
 Pebble.addEventListener('ready', function () {
   log('ready, region ' + settings().region + ', poll ' + settings().pollSecs + 's');
 
+  statsVisible = false;
+  statsCurrent = null;
+  statsAnchor = null;
+  statsRange = storedStatsRange();
+  cancelStatsFetch();
+
   sendDisplaySettings();
 
   // Paint immediately with whatever we last saw, then go and get the truth.
@@ -382,7 +710,20 @@ Pebble.addEventListener('ready', function () {
 });
 
 Pebble.addEventListener('appmessage', function (e) {
-  if (e && e.payload && e.payload.REQ_REFRESH) {
+  var payload = e && e.payload;
+  if (!payload) return;
+
+  // 0 = enter from Home, 1 = newer page, 2 = older page, 3 = choose range.
+  if (payload.STATS_REQ !== undefined) {
+    var req = Number(payload.STATS_REQ);
+    if (req === 0) enterStats();
+    else if (req === 1) statsUp();
+    else if (req === 2) statsDown();
+    else if (req === 3) statsSetRange(Number(payload.STATS_RANGE));
+    return;
+  }
+
+  if (payload.REQ_REFRESH) {
     log('refresh requested by the watch');
     fetchFlow();
   }

@@ -90,22 +90,55 @@
   {
     "type": "section",
     "items": [
-      { "type": "heading", "defaultValue": "Display" },
-      { "type": "toggle", "messageKey": "SHOW_CLOCK", "label": "Header clock", "defaultValue": true },
-      { "type": "toggle", "messageKey": "SHOW_STATUS", "label": "Station state", "defaultValue": true },
-      { "type": "toggle", "messageKey": "SHOW_SOC_BAR", "label": "Battery bar", "defaultValue": true },
-      { "type": "toggle", "messageKey": "SHOW_LINES", "label": "Section lines", "defaultValue": true },
+      { "type": "heading", "defaultValue": "Layout" },
+      {
+        "type": "select",
+        "messageKey": "LAYOUT",
+        "label": "Arrangement",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Default (house on the left)", "value": "0" },
+          { "label": "Mirrored (house on the right)", "value": "1" }
+        ]
+      },
+      { "type": "toggle", "messageKey": "SHOW_HOUSE", "label": "House illustration", "defaultValue": true },
+      { "type": "toggle", "messageKey": "SHOW_SOLAR", "label": "Solar section", "defaultValue": true },
+      { "type": "toggle", "messageKey": "SHOW_GRID", "label": "Grid section", "defaultValue": true },
+      { "type": "toggle", "messageKey": "SHOW_HOME", "label": "Home section", "defaultValue": true },
+      { "type": "toggle", "messageKey": "SHOW_BATTERY", "label": "Battery section", "defaultValue": true },
       {
         "type": "select",
         "messageKey": "AC_ROW",
-        "label": "AC charger row",
+        "label": "EV charger section",
         "defaultValue": "0",
         "options": [
           { "label": "Auto (hide when absent)", "value": "0" },
           { "label": "Always show", "value": "1" },
           { "label": "Never show", "value": "2" }
         ]
-      }
+      },
+      { "type": "toggle", "messageKey": "SHOW_LINES", "label": "Grid lines", "defaultValue": true }
+    ]
+  },
+
+  {
+    "type": "section",
+    "items": [
+      { "type": "heading", "defaultValue": "Colours" },
+      {
+        "type": "select",
+        "messageKey": "THEME",
+        "label": "Colour scheme",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Classic (as designed)", "value": "0" },
+          { "label": "Colour-coded figures", "value": "1" },
+          { "label": "High contrast", "value": "2" },
+          { "label": "Amber", "value": "3" }
+        ]
+      },
+      { "type": "toggle", "messageKey": "SHOW_STATUS", "label": "Grid status badge", "defaultValue": true },
+      { "type": "toggle", "messageKey": "SHOW_SOC_BAR", "label": "Battery percentage", "defaultValue": true }
     ]
   },
 

@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const aes = require('../src/pkjs/aes.js');
 const sigen = require('../src/pkjs/sigen.js');
+const stats = require('../src/pkjs/stats.js');
 
 // A fetch-based transport, the Node twin of index.js's XMLHttpRequest one.
 // Callback-shaped on purpose: if fetch rejects, the callback must still fire, or a test
@@ -121,6 +122,198 @@ test('energy flow balances as pv + grid + discharge = load', () => {
   const discharge = msg.BATT_W < 0 ? -msg.BATT_W : 0;
   const charge = msg.BATT_W > 0 ? msg.BATT_W : 0;
   assert.equal(msg.SOLAR_W + msg.GRID_W + discharge - charge, msg.HOME_W);
+});
+
+
+// --- energy statistics ------------------------------------------------------
+
+const SANKEY = {
+  sankeyData: {
+    nodes: [
+      { id: 'FROM_SOLAR', value: 3.01 },
+      { id: 'FROM_BATTERY', value: 11.39 },
+      { id: 'FROM_GRID', value: 31.67 },
+      { id: 'TO_LOAD', value: 19.2 },
+      { id: 'TO_BATTERY', value: 16.15 },
+      { id: 'TO_EVAC', value: 10.62 },
+      { id: 'TO_EVDC', value: 0.02 },
+      { id: 'TO_GRID', value: 0.08 },
+      { id: 'FROM_GENERATOR', value: 9.9 },
+      { id: 'TO_HPCS', value: 9.9 }
+    ],
+    links: [
+      { sourceId: 'FROM_SOLAR', targetId: 'TO_LOAD', value: 0.2 },
+      { sourceId: 'FROM_SOLAR', targetId: 'TO_BATTERY', value: 2.7 },
+      { sourceId: 'FROM_SOLAR', targetId: 'TO_EVAC', value: 0.06 },
+      { sourceId: 'FROM_SOLAR', targetId: 'TO_GRID', value: 0.05 },
+      { sourceId: 'FROM_BATTERY', targetId: 'TO_LOAD', value: 10.9 },
+      { sourceId: 'FROM_BATTERY', targetId: 'TO_EVAC', value: 0.44 },
+      { sourceId: 'FROM_BATTERY', targetId: 'TO_EVDC', value: 0.02 },
+      { sourceId: 'FROM_BATTERY', targetId: 'TO_GRID', value: 0.03 },
+      { sourceId: 'FROM_GRID', targetId: 'TO_LOAD', value: 8.1 },
+      { sourceId: 'FROM_GRID', targetId: 'TO_BATTERY', value: 13.45 },
+      { sourceId: 'FROM_GRID', targetId: 'TO_EVAC', value: 10.12 }
+    ]
+  }
+};
+
+test('normaliseStats reads Sankey nodes and links into hundredths of a kWh', () => {
+  const s = sigen.normaliseStats(SANKEY);
+  assert.equal(s.hasData, true);
+  assert.equal(s.SOLAR, 301);
+  assert.equal(s.BATT_OUT, 1139);
+  assert.equal(s.GRID_IN, 3167);
+  assert.equal(s.HOME, 1920);
+  assert.equal(s.BATT_IN, 1615);
+  assert.equal(s.EV, 1064, 'AC and DC charger are one EV figure');
+  assert.equal(s.GRID_OUT, 8);
+
+  assert.equal(s.SOLAR_HOME, 20);
+  assert.equal(s.SOLAR_BATT, 270);
+  assert.equal(s.SOLAR_EV, 6);
+  assert.equal(s.SOLAR_GRID, 5);
+  assert.equal(s.BATT_HOME, 1090);
+  assert.equal(s.BATT_EV, 46);
+  assert.equal(s.BATT_GRID, 3);
+  assert.equal(s.GRID_HOME, 810);
+  assert.equal(s.GRID_BATT, 1345);
+  assert.equal(s.GRID_EV, 1012);
+
+  // Every displayed source and destination balances against its links.
+  assert.equal(s.SOLAR_HOME + s.SOLAR_BATT + s.SOLAR_EV + s.SOLAR_GRID, s.SOLAR);
+  assert.equal(s.BATT_HOME + s.BATT_EV + s.BATT_GRID, s.BATT_OUT);
+  assert.equal(s.GRID_HOME + s.GRID_BATT + s.GRID_EV, s.GRID_IN);
+  assert.equal(s.SOLAR_HOME + s.BATT_HOME + s.GRID_HOME, s.HOME);
+  assert.equal(s.SOLAR_BATT + s.GRID_BATT, s.BATT_IN);
+  assert.equal(s.SOLAR_EV + s.BATT_EV + s.GRID_EV, s.EV);
+  assert.equal(s.SOLAR_GRID + s.BATT_GRID, s.GRID_OUT);
+});
+
+test('normaliseStats includes third-party PV in solar and its flows', () => {
+  const s = sigen.normaliseStats({
+    sankeyData: {
+      nodes: [
+        { id: 'FROM_SOLAR', value: 1 },
+        { id: 'FROM_THIRD_PARTY_INV', value: 2 },
+        { id: 'TO_LOAD', value: 3 }
+      ],
+      links: [
+        { sourceId: 'FROM_SOLAR', targetId: 'TO_LOAD', value: 1 },
+        { sourceId: 'FROM_THIRD_PARTY_INV', targetId: 'TO_LOAD', value: 2 }
+      ]
+    }
+  });
+  assert.equal(s.SOLAR, 300);
+  assert.equal(s.HOME, 300);
+  assert.equal(s.SOLAR_HOME, 300);
+});
+
+test('normaliseStats treats a missing or empty graph as no data', () => {
+  assert.equal(sigen.normaliseStats(null).hasData, false);
+  assert.equal(sigen.normaliseStats({ sankeyData: { nodes: [], links: [] } }).hasData, false);
+  assert.equal(sigen.normaliseStats({ sankeyData: { nodes: [{ id: 'TO_LOAD', value: 0 }] } }).hasData, false);
+});
+
+test('fetchEnergyStats asks for the right range and uses /today only for today', async () => {
+  const seen = [];
+  const stub = (opts, cb) => {
+    seen.push(opts.url);
+    cb(null, { status: 200, text: JSON.stringify({ code: 0, data: { sankeyData: { nodes: [], links: [] } } }) });
+  };
+  const token = { accessToken: 't', region: 'eu' };
+
+  await promisify(sigen.fetchEnergyStats, stub, token, 42, {
+    dateFlag: 3, startDate: '20261201', endDate: '20261231', today: false
+  });
+  assert.match(seen[0], /\/data-process\/sigen\/station\/statistics\/v1\/energy\?/);
+  assert.match(seen[0], /dateFlag=3/);
+  assert.match(seen[0], /startDate=20261201/);
+  assert.match(seen[0], /endDate=20261231/);
+  assert.match(seen[0], /stationId=42/);
+
+  await promisify(sigen.fetchEnergyStats, stub, token, 42, {
+    dateFlag: 1, startDate: '20261216', endDate: '20261216', today: true
+  });
+  assert.match(seen[1], /\/statistics\/v1\/energy\/today\?stationId=42&dateFlag=1$/);
+  assert.doesNotMatch(seen[1], /startDate=/);
+});
+
+// --- statistics calendar ----------------------------------------------------
+
+const D = (y, m, d) => ({ y, m, d: d || 1 });
+const iso = stats.fmtIso;
+
+test('periodOf builds Monday-start weeks and calendar months/years', () => {
+  assert.equal(iso(stats.periodOf(D(2026, 12, 15), stats.RANGE_WEEK).start), '2026-12-14');
+  assert.equal(iso(stats.periodOf(D(2026, 12, 15), stats.RANGE_WEEK).end), '2026-12-20');
+  // Sunday belongs to the week that started the previous Monday.
+  assert.equal(iso(stats.periodOf(D(2026, 12, 20), stats.RANGE_WEEK).start), '2026-12-14');
+
+  const feb = stats.periodOf(D(2028, 2, 10), stats.RANGE_MONTH);
+  assert.equal(iso(feb.start), '2028-02-01');
+  assert.equal(iso(feb.end), '2028-02-29');
+
+  const year = stats.periodOf(D(2026, 6, 1), stats.RANGE_YEAR);
+  assert.equal(iso(year.start), '2026-01-01');
+  assert.equal(iso(year.end), '2026-12-31');
+
+  const life = stats.periodOf(D(2026, 6, 1), stats.RANGE_LIFETIME);
+  assert.equal(life.start, null);
+});
+
+test('shifting periods clamps month and leap-day anchors without skipping a period', () => {
+  assert.equal(iso(stats.shiftAnchor(D(2026, 1, 31), stats.RANGE_MONTH, 1)), '2026-02-28');
+  assert.equal(iso(stats.shiftAnchor(D(2026, 2, 28), stats.RANGE_MONTH, 1)), '2026-03-28');
+  assert.equal(iso(stats.shiftAnchor(D(2028, 2, 29), stats.RANGE_YEAR, 1)), '2029-02-28');
+  assert.equal(stats.shiftAnchor(D(2026, 12, 15), stats.RANGE_LIFETIME, 1), null);
+});
+
+test('navigation knows the newest page and the station opening boundary', () => {
+  const today = D(2026, 12, 15);
+  assert.equal(stats.isNewest(D(2026, 12, 15), stats.RANGE_DAY, today), true);
+  assert.equal(stats.isNewest(D(2026, 12, 14), stats.RANGE_DAY, today), false);
+  // Any day in the current week/month/year is still the newest page.
+  assert.equal(stats.isNewest(D(2026, 12, 14), stats.RANGE_WEEK, today), true);
+  assert.equal(stats.isNewest(D(2026, 12, 1), stats.RANGE_MONTH, today), true);
+  assert.equal(stats.isNewest(D(2026, 11, 30), stats.RANGE_MONTH, today), false);
+  assert.equal(stats.isNewest(D(2026, 11, 30), stats.RANGE_DAY, today), false);
+  assert.equal(stats.isNewest(D(2025, 12, 15), stats.RANGE_YEAR, today), false);
+
+  const open = D(2026, 11, 20);
+  // The week containing the opening date is partial and still reachable.
+  const prevWeek = stats.olderAnchor(D(2026, 11, 25), stats.RANGE_WEEK, open);
+  assert.equal(iso(stats.periodOf(prevWeek, stats.RANGE_WEEK).start), '2026-11-16');
+  assert.equal(stats.olderAnchor(D(2026, 11, 18), stats.RANGE_WEEK, open), null);
+  assert.equal(iso(stats.olderAnchor(D(2026, 11, 21), stats.RANGE_DAY, open)), '2026-11-20');
+  assert.equal(stats.olderAnchor(D(2026, 11, 20), stats.RANGE_DAY, open), null);
+  assert.equal(iso(stats.periodOf(stats.olderAnchor(D(2026, 12, 1), stats.RANGE_MONTH, open), stats.RANGE_MONTH).start), '2026-11-01');
+  assert.equal(stats.olderAnchor(D(2026, 11, 15), stats.RANGE_MONTH, open), null, 'November is the partial opening month');
+});
+
+test('labels are compact ASCII for the date line', () => {
+  const today = D(2026, 12, 15);
+  assert.equal(stats.labelFor(D(2026, 12, 15), stats.RANGE_DAY, today), 'TODAY 15 DEC');
+  assert.equal(stats.labelFor(D(2026, 12, 14), stats.RANGE_DAY, today), 'YESTERDAY 14 DEC');
+  assert.equal(stats.labelFor(D(2026, 12, 13), stats.RANGE_DAY, today), 'SUN 13 DEC');
+  assert.equal(stats.labelFor(D(2025, 12, 13), stats.RANGE_DAY, today), 'SAT 13 DEC 2025');
+  assert.equal(stats.labelFor(D(2026, 12, 15), stats.RANGE_WEEK, today), '14-20 DEC');
+  assert.equal(stats.labelFor(D(2026, 12, 31), stats.RANGE_WEEK, today), '28 DEC-3 JAN 2027');
+  assert.equal(stats.labelFor(D(2026, 12, 15), stats.RANGE_MONTH, today), 'DECEMBER 2026');
+  assert.equal(stats.labelFor(D(2026, 12, 15), stats.RANGE_LIFETIME, today), 'LIFETIME');
+});
+
+test('station opening time and cache keys parse from the home payload', () => {
+  assert.equal(stats.parseOpenDate({ stationOpenTime: '2026-11-20 09:30:00' }).m, 11);
+  assert.equal(stats.parseOpenDate(null), null);
+  const p = stats.periodOf(D(2026, 12, 15), stats.RANGE_DAY);
+  assert.equal(stats.cacheKey(42, 1, p), '42:1:20261215-20261215');
+  assert.equal(stats.cacheKey(42, 5, stats.periodOf(D(2026, 12, 15), 5)), '42:5:all');
+});
+
+test('today can be resolved in the station timezone', () => {
+  const now = new Date('2026-12-15T23:30:00Z');
+  assert.equal(stats.fmtIso(stats.todayParts(now, 'Europe/Dublin')), '2026-12-15');
+  assert.equal(stats.fmtIso(stats.todayParts(now, 'Pacific/Auckland')), '2026-12-16');
 });
 
 // --- live cloud, only when a cached token exists ----------------------------

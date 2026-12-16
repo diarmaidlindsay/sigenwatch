@@ -82,6 +82,49 @@ confirmed.
 `station/home` also carries `stationShowName`, `statusDesc`, `pvCapacity`,
 `batteryCapacity`, `sigenNum`, `hasAcCharger`, `timeZoneName`, `latitude`/`longitude`.
 
+## Energy Statistics
+
+The web app's Energy Statistics page (Day / Week / Month / Year / Lifetime) is driven
+by one endpoint. Its paths, parameters and `dateFlag` values were read from the live
+web bundle on 2026-12-16; the response fields below are the ones that bundle parses.
+The live account response had not been re-captured for this note.
+
+```
+GET /data-process/sigen/station/statistics/v1/energy
+    ?dateFlag=<1..5>&startDate=YYYYMMDD&endDate=YYYYMMDD&stationId=<stationId>
+
+GET /data-process/sigen/station/statistics/v1/energy/today
+    ?stationId=<stationId>&dateFlag=1
+```
+
+| `dateFlag` | Range |
+|---:|---|
+| 1 | Day |
+| 2 | Week |
+| 3 | Month |
+| 4 | Year |
+| 5 | Lifetime |
+
+`/today` is only used for a Day period that contains today. The cloud aggregates the
+whole period, so Month, Year and Lifetime are still one request. The response `data`
+carries `sankeyData`, `chartData`, `stationCards` and `nbiDurations`. Sigenwatch uses
+`sankeyData`:
+
+- `nodes: [{id, value}]` — energy in kWh for each source and destination. Node ids in
+  the current app include `FROM_SOLAR`, `FROM_THIRD_PARTY_INV`, `FROM_BATTERY`,
+  `FROM_GRID`, `TO_LOAD`, `TO_BATTERY`, `TO_EVAC`, `TO_EVDC` and `TO_GRID`.
+- `links: [{sourceId, targetId, value}]` — how much moved from each source to each
+  destination. `sourceId` and `targetId` use the same ids as the nodes.
+
+The watch shows Solar as `FROM_SOLAR + FROM_THIRD_PARTY_INV`, battery discharge as
+`FROM_BATTERY`, grid import as `FROM_GRID`; uses are Home (`TO_LOAD`), battery charge
+(`TO_BATTERY`), EV (`TO_EVAC + TO_EVDC`) and grid export (`TO_GRID`). Percentages are
+computed from those totals. Other nodes (generator, heat pump) are currently ignored
+by the watch layout.
+
+`station/home` carries `stationOpenTime` and `timeZoneName`. Sigenwatch uses the
+opening date as the oldest paging bound and the timezone to decide what "today" is.
+
 ## Things that do not work
 
 - `GET /device/sigen/station/energyflow/async` answers `code: 1000 "param illegal"`

@@ -181,6 +181,34 @@ function fetchEnergyFlow(request, token, stationId, cb) {
   get(request, token, 'device/sigen/station/energyflow?id=' + encodeURIComponent(stationId), cb);
 }
 
+/**
+ * Server-aggregated Energy Statistics for one calendar period.
+ *
+ * opts: {dateFlag, startDate, endDate, today}. dateFlag is 1 Day, 2 Week, 3 Month,
+ * 4 Year, 5 Lifetime; dates are YYYYMMDD. `today` selects the app's lighter
+ * /v1/energy/today endpoint, which is only valid for a Day period.
+ *
+ * The cloud fills sankeyData with the period's totals and flows; we ask for no
+ * different endpoint per range, so a Month or a Lifetime is still one request.
+ */
+function fetchEnergyStats(request, token, stationId, opts, cb) {
+  opts = opts || {};
+  var flag = String(opts.dateFlag || 1);
+  var sid = encodeURIComponent(stationId);
+  var path;
+  if (opts.today && flag === '1') {
+    path = 'data-process/sigen/station/statistics/v1/energy/today?stationId=' + sid + '&dateFlag=' + flag;
+  } else {
+    path =
+      'data-process/sigen/station/statistics/v1/energy' +
+      '?dateFlag=' + flag +
+      '&startDate=' + encodeURIComponent(opts.startDate || '') +
+      '&endDate=' + encodeURIComponent(opts.endDate || '') +
+      '&stationId=' + sid;
+  }
+  get(request, token, path, cb);
+}
+
 // --- shaping ----------------------------------------------------------------
 
 function kw(wattsFraction) {
@@ -228,12 +256,106 @@ function extras(flow, home) {
   };
 }
 
+// --- energy statistics ------------------------------------------------------
+
+function statNumber(v) {
+  var n = Number(v);
+  return isFinite(n) ? n : 0;
+}
+
+function hkwh(v) {
+  return Math.round(statNumber(v) * 100); // hundredths of a kWh, the AppMessage unit
+}
+
+/**
+ * Turn a /statistics/v1/energy payload into the compact figures the watch draws.
+ *
+ * The cloud returns a Sankey graph: nodes are the six sources and destinations,
+ * links are the energy that moved from one to another. We keep the node totals
+ * and the ten source-to-destination flows we can show. Values are hundredths of
+ * a kWh so the watch needs no floating point.
+ *
+ * Watch labels: SOLAR = produced, BATT_OUT = discharged, GRID_IN = imported;
+ * HOME = consumed, BATT_IN = charged, EV = AC + DC charger, GRID_OUT = exported.
+ */
+function normaliseStats(payload) {
+  var out = {
+    hasData: false,
+    SOLAR: 0, BATT_OUT: 0, GRID_IN: 0,
+    HOME: 0, BATT_IN: 0, EV: 0, GRID_OUT: 0,
+    SOLAR_HOME: 0, SOLAR_BATT: 0, SOLAR_EV: 0, SOLAR_GRID: 0,
+    BATT_HOME: 0, BATT_EV: 0, BATT_GRID: 0,
+    GRID_HOME: 0, GRID_BATT: 0, GRID_EV: 0
+  };
+
+  var sankey = payload && payload.sankeyData;
+  if (!sankey || !sankey.nodes || !sankey.nodes.length) return out;
+
+  var nodes = {};
+  var i;
+  for (i = 0; i < sankey.nodes.length; i++) {
+    var n = sankey.nodes[i] || {};
+    var id = String(n.id || '').toUpperCase();
+    if (id) nodes[id] = statNumber(nodes[id]) + Math.abs(statNumber(n.value));
+  }
+
+  var links = {};
+  var list = sankey.links || [];
+  for (i = 0; i < list.length; i++) {
+    var l = list[i] || {};
+    var key = String(l.sourceId || '').toUpperCase() + '>' + String(l.targetId || '').toUpperCase();
+    if (key !== '>') links[key] = statNumber(links[key]) + Math.abs(statNumber(l.value));
+  }
+  function node(id) {
+    return nodes[id] || 0;
+  }
+  function flow(sources, targets) {
+    var total = 0;
+    for (var a = 0; a < sources.length; a++) {
+      for (var b = 0; b < targets.length; b++) {
+        total += links[sources[a] + '>' + targets[b]] || 0;
+      }
+    }
+    return total;
+  }
+
+  var solarSources = ['FROM_SOLAR', 'FROM_THIRD_PARTY_INV']; // direct PV + third-party PV
+  var evTargets = ['TO_EVAC', 'TO_EVDC'];
+
+  out.SOLAR = hkwh(node('FROM_SOLAR') + node('FROM_THIRD_PARTY_INV'));
+  out.BATT_OUT = hkwh(node('FROM_BATTERY'));
+  out.GRID_IN = hkwh(node('FROM_GRID'));
+  out.HOME = hkwh(node('TO_LOAD'));
+  out.BATT_IN = hkwh(node('TO_BATTERY'));
+  out.EV = hkwh(node('TO_EVAC') + node('TO_EVDC'));
+  out.GRID_OUT = hkwh(node('TO_GRID'));
+
+  out.SOLAR_HOME = hkwh(flow(solarSources, ['TO_LOAD']));
+  out.SOLAR_BATT = hkwh(flow(solarSources, ['TO_BATTERY']));
+  out.SOLAR_EV = hkwh(flow(solarSources, evTargets));
+  out.SOLAR_GRID = hkwh(flow(solarSources, ['TO_GRID']));
+
+  out.BATT_HOME = hkwh(flow(['FROM_BATTERY'], ['TO_LOAD']));
+  out.BATT_EV = hkwh(flow(['FROM_BATTERY'], evTargets));
+  out.BATT_GRID = hkwh(flow(['FROM_BATTERY'], ['TO_GRID']));
+
+  out.GRID_HOME = hkwh(flow(['FROM_GRID'], ['TO_LOAD']));
+  out.GRID_BATT = hkwh(flow(['FROM_GRID'], ['TO_BATTERY']));
+  out.GRID_EV = hkwh(flow(['FROM_GRID'], evTargets));
+
+  out.hasData =
+    out.SOLAR + out.BATT_OUT + out.GRID_IN + out.HOME + out.BATT_IN + out.EV + out.GRID_OUT > 0;
+  return out;
+}
+
 module.exports = {
   REGIONS: REGIONS,
   GRID_IMPORT_POSITIVE: GRID_IMPORT_POSITIVE,
   login: login,
   fetchStationHome: fetchStationHome,
   fetchEnergyFlow: fetchEnergyFlow,
+  fetchEnergyStats: fetchEnergyStats,
   normalise: normalise,
+  normaliseStats: normaliseStats,
   extras: extras
 };
